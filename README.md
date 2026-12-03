@@ -256,9 +256,9 @@ so nothing reaches Vercel without passing this workflow.
 ```yaml
 name: Vercel
 on:
-  pull_request: { branches: [main, staging] }
-  push: { branches: [main, staging] }
-  workflow_dispatch:
+  pull_request: { branches: [main, release] }
+  push: { branches: [main, release] }
+  workflow_dispatch:   # production: run from a v* tag only
 permissions: { contents: read, pull-requests: write }
 jobs:
   deploy:
@@ -281,12 +281,17 @@ Modes, chosen from the caller's event and ref:
 - **preview** — a pull request: `vercel pull` and `vercel build` for the preview environment, then
   `vercel deploy --prebuilt`, and `Preview: <url>` is commented on the PR (edited in place on a
   re-run).
-- **production** — a push or manual dispatch on `main`: the production environment, then
-  `vercel build --prod` and `vercel deploy --prebuilt --prod`.
-- **staging** — a push on `staging`: a preview deploy followed by `vercel alias set` to the
+- **preview** — a push on `main`: the preview environment, `vercel deploy --prebuilt`, no `--prod`.
+  Preview values only; the production backend must not be reachable from it.
+- **staging** — a push on `release` (ADR-090): a preview deploy followed by `vercel alias set` to the
   `staging-alias` input, so `<app>.sta.manova.space` is a stable host on the Hobby plan.
+- **production** — a manual `workflow_dispatch` whose ref is a `v*` tag only: the production
+  environment, then `vercel build --prod` and `vercel deploy --prebuilt --prod`. Nothing pushes
+  production; the owner's open decision on the production trigger is tracked in
+  manovaspace/handbook#280.
 
-Any other ref, a fork pull request or a missing secret skips the job cleanly.
+Any other ref, a fork pull request or a missing secret skips the job cleanly. Client repositories pin
+this workflow by commit SHA, so a change here reaches a client only when its pin is bumped.
 
 ## Shared conventions
 

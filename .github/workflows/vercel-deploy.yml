@@ -1,7 +1,8 @@
 # Reusable Vercel deploy for Manova Next.js frontends: build on our runner, then upload the prebuilt
 # output with the pinned Vercel CLI. A pull request gets a preview URL commented on the PR, a push to
-# main deploys production, and a push to staging deploys a preview then aliases it to the app's
-# staging host. A fork pull request receives no secrets and skips cleanly instead of failing.
+# main deploys a preview, and a push to release deploys a preview aliased to the app's staging host.
+# Production deploys only by manual workflow_dispatch from a v* tag. A fork pull request receives no
+# secrets and skips cleanly instead of failing.
 #
 # The caller must grant:
 #   permissions: { contents: read, pull-requests: write }
@@ -58,17 +59,23 @@ jobs:
           fi
           case "$EVENT" in
             pull_request) mode=preview ;;
-            push | workflow_dispatch)
+            push)
               case "$REF" in
-                refs/heads/main) mode=production ;;
-                refs/heads/staging) mode=staging ;;
+                refs/heads/main) mode=preview ;;
+                refs/heads/release) mode=staging ;;
+                *) mode=skip ;;
+              esac
+              ;;
+            workflow_dispatch)
+              case "$REF" in
+                refs/tags/v*) mode=production ;;
                 *) mode=skip ;;
               esac
               ;;
             *) mode=skip ;;
           esac
           if [[ "$mode" == staging && -z "$STAGING_ALIAS" ]]; then
-            echo "vercel-deploy: staging-alias is required for a push to refs/heads/staging" >&2
+            echo "vercel-deploy: staging-alias is required for a push to refs/heads/release" >&2
             exit 1
           fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
