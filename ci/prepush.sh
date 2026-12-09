@@ -15,6 +15,8 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+source "$HERE/lib/go_siblings.sh"
 
 usage() {
   echo "usage: ci/prepush.sh <repo-dir> <range> [<range>...]" >&2
@@ -69,17 +71,23 @@ run_tests() {
     echo "==> scripts/prepush.sh"
     CI_PREPUSH_RANGES="$(printf '%s\n' "${ranges[@]}")" "$ROOT/scripts/prepush.sh" "${ranges[@]}"
   elif [[ -f "$ROOT/go.mod" ]]; then
-    if [[ -z "${GOTMPDIR:-}" ]]; then
-      # /tmp is a small tmpfs on the dev host; link steps need disk.
-      GOTMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/go-tmp"
-      mkdir -p "$GOTMPDIR"
-      # The cache dir can be a symlink to another volume (the dev host's ~/.cache is one). Code under
-      # test that refuses aliased destinations would fail on a symlinked temp path, so resolve it.
-      GOTMPDIR="$(cd -P "$GOTMPDIR" && pwd -P)"
-      export GOTMPDIR
+    local missing target dest
+    if missing="$(missing_sibling_replace "$ROOT")"; then
+      IFS=$'\t' read -r target dest <<<"$missing"
+      echo "ci-prepush: missing sibling replace $target (expected at $dest); skipping Go tests (CI resolves siblings)"
+    else
+      if [[ -z "${GOTMPDIR:-}" ]]; then
+        # /tmp is a small tmpfs on the dev host; link steps need disk.
+        GOTMPDIR="${XDG_CACHE_HOME:-$HOME/.cache}/go-tmp"
+        mkdir -p "$GOTMPDIR"
+        # The cache dir can be a symlink to another volume (the dev host's ~/.cache is one). Code under
+        # test that refuses aliased destinations would fail on a symlinked temp path, so resolve it.
+        GOTMPDIR="$(cd -P "$GOTMPDIR" && pwd -P)"
+        export GOTMPDIR
+      fi
+      echo "==> GOWORK=off go test ./..."
+      GOWORK=off go test ./...
     fi
-    echo "==> GOWORK=off go test ./..."
-    GOWORK=off go test ./...
   elif [[ -f "$ROOT/package.json" ]]; then
     if [[ ! -d "$ROOT/node_modules" ]]; then
       echo "ci-prepush: node_modules missing, skipping tests (run bun install to test locally)"

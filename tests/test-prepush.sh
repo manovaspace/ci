@@ -230,4 +230,58 @@ expect_pass gotmp-physical env -u GOTMPDIR XDG_CACHE_HOME="$tmp/linkcache" \
 grep -q 'GOWORK=off go test' "$tmp/gotmp-physical.log" || fail "gotmp-physical should run go test"
 [[ -d "$tmp/realcache/go-tmp" ]] || fail "gotmp-physical should create the default dir under the real cache"
 
+# 13. Missing sibling replace: lint skips go vet (while still running gofmt) and prepush skips
+#     go test with a clear message instead of failing offline in a worktree.
+mkdir -p "$tmp/sib-missing"
+repo="$tmp/sib-missing/app"
+mkdir -p "$repo"
+git -C "$repo" init -q
+printf 'module example.com/app\n\ngo 1.21\n\nrequire example.com/sib v0.0.0\n\nreplace example.com/sib => ../sib\n' \
+  >"$repo/go.mod"
+printf 'package main\n\nimport _ "example.com/sib"\n\nfunc main() {}\n' >"$repo/main.go"
+commit "$repo" base
+base="$(git -C "$repo" rev-parse HEAD)"
+printf 'package main\n\nimport _ "example.com/sib"\n\nfunc main() {}\n\nfunc helper() int { return 1 }\n' >"$repo/main.go"
+commit "$repo" "add helper"
+expect_pass sib-missing bash "$PREPUSH" "$repo" "$base..HEAD"
+grep -q "ci-lint: missing sibling replace \.\./sib (expected at $tmp/sib-missing/sib); skipping go vet" "$tmp/sib-missing.log" \
+  || fail "sib-missing should report lint skip"
+grep -q "ci-prepush: missing sibling replace \.\./sib (expected at $tmp/sib-missing/sib); skipping Go tests (CI resolves siblings)" "$tmp/sib-missing.log" \
+  || fail "sib-missing should report test skip"
+grep -q 'ci-prepush: passed' "$tmp/sib-missing.log" || fail "sib-missing should pass"
+
+# 13b. Unformatted code with missing sibling replace still fails gofmt in prepush.
+mid="$(git -C "$repo" rev-parse HEAD)"
+printf 'package main\nfunc main( ) {}\n' >"$repo/main.go"
+commit "$repo" "unformatted"
+expect_fail sib-missing-badfmt bash "$PREPUSH" "$repo" "$mid..HEAD"
+grep -q 'ci-lint: gofmt' "$tmp/sib-missing-badfmt.log" \
+  || fail "sib-missing-badfmt should enforce gofmt"
+
+# 14. Present sibling replace: go vet and go test both run when ../sib/go.mod exists.
+mkdir -p "$tmp/sib-present/sib"
+printf 'module example.com/sib\n\ngo 1.21\n' >"$tmp/sib-present/sib/go.mod"
+printf 'package sib\n\nconst Value = 42\n' >"$tmp/sib-present/sib/sib.go"
+repo="$tmp/sib-present/app"
+mkdir -p "$repo"
+git -C "$repo" init -q
+printf 'module example.com/app\n\ngo 1.21\n\nrequire example.com/sib v0.0.0\n\nreplace example.com/sib => ../sib\n' \
+  >"$repo/go.mod"
+printf 'package main\n\nimport "example.com/sib"\n\nfunc val() int {\n\treturn sib.Value\n}\n\nfunc main() {}\n' >"$repo/main.go"
+commit "$repo" base
+base="$(git -C "$repo" rev-parse HEAD)"
+printf 'package main\n\nimport "testing"\n\nfunc TestSib(t *testing.T) {\n\tif val() != 42 {\n\t\tt.Fatalf("got %%d", val())\n\t}\n}\n' \
+  >"$repo/main_test.go"
+commit "$repo" "add passing test"
+expect_pass sib-present bash "$PREPUSH" "$repo" "$base..HEAD"
+grep -q '==> go vet' "$tmp/sib-present.log" || fail "sib-present should run go vet"
+grep -q 'GOWORK=off go test' "$tmp/sib-present.log" || fail "sib-present should run go test"
+
+# 14b. Present sibling replace still fails on a failing test.
+mid="$(git -C "$repo" rev-parse HEAD)"
+write_failing_test "$repo"
+commit "$repo" "add failing test"
+expect_fail sib-present-fail bash "$PREPUSH" "$repo" "$mid..HEAD"
+grep -q 'TestFails' "$tmp/sib-present-fail.log" || fail "sib-present-fail should run and fail go test"
+
 echo "PASS: test-prepush"

@@ -6,6 +6,10 @@
 # Usage: ci/lint.sh [repo-dir]
 set -euo pipefail
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+# shellcheck source=/dev/null
+source "$HERE/lib/go_siblings.sh"
+
 repo="${1:-.}"
 ROOT="$(cd "$repo" && pwd)"
 
@@ -15,13 +19,18 @@ has_script() {
 }
 
 lint_go() {
-  local unformatted
+  local unformatted missing target dest
   echo "==> gofmt"
   unformatted="$(gofmt -l .)"
   if [[ -n "$unformatted" ]]; then
     echo "ci-lint: gofmt found unformatted files:" >&2
     printf '%s\n' "$unformatted" >&2
     exit 1
+  fi
+  if missing="$(missing_sibling_replace "$ROOT")"; then
+    IFS=$'\t' read -r target dest <<<"$missing"
+    echo "ci-lint: missing sibling replace $target (expected at $dest); skipping go vet"
+    exit 0
   fi
   echo "==> go vet"
   # Vet this module on its own: an ancestor go.work (the developer's workspace) does not

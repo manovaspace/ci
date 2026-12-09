@@ -22,6 +22,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$HERE/versions.env"
 # shellcheck source=/dev/null
 source "$HERE/lib/snapshot.sh"
+# shellcheck source=/dev/null
+source "$HERE/lib/go_siblings.sh"
 
 export GOPRIVATE="${GOPRIVATE:-github.com/manovaspace/*}"
 export GONOSUMDB="${GONOSUMDB:-$GOPRIVATE}"
@@ -67,12 +69,9 @@ sibling_url() {
 resolve_siblings() {
   local gomod="$ROOT/go.mod"
   [[ -f "$gomod" ]] || return 0
-  local line modpath target dest required url
-  while IFS= read -r line; do
-    modpath="$(awk '{ if ($1 == "replace") print $2; else print $1 }' <<<"$line")"
-    target="$(sed -n 's/.*=>[[:space:]]*\(\.\.[^[:space:]]*\).*/\1/p' <<<"$line")"
+  local modpath target dest required url
+  while IFS=$'\t' read -r modpath target dest; do
     [[ -n "$modpath" && -n "$target" ]] || continue
-    dest="$(realpath -m "$ROOT/$target")"
     if [[ -e "$dest/go.mod" ]]; then
       continue
     fi
@@ -88,7 +87,7 @@ resolve_siblings() {
     else
       echo "warning: $modpath $required has no matching tag; using default branch" >&2
     fi
-  done < <(grep -E '^[[:space:]]*(replace[[:space:]]+)?[^[:space:]]+[[:space:]]+(v[^[:space:]]+[[:space:]]+)?=>[[:space:]]*\.\.' "$gomod" || true)
+  done < <(go_sibling_replaces "$ROOT")
 }
 
 ci_require_disk 5
