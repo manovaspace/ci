@@ -80,6 +80,9 @@ runs:
       uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
       with:
         go-version: ${{ env.GO_VERSION }}
+        # Self-hosted runners already share a persistent GOMODCACHE on disk; extracting a
+        # cached tarball over it races or hits `tar: Cannot open: File exists`.
+        cache: ${{ runner.environment != 'self-hosted' }}
         # go.mod always exists, so hashFiles never resolves to nothing when go.sum is absent.
         cache-dependency-path: |
           ${{ inputs.working-directory }}/go.mod

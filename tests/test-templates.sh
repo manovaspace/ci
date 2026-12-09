@@ -117,4 +117,8 @@ if grep -q 'push:' "$ROOT/templates/deploy-ssh.yml"; then
   fail "6: templates/deploy-ssh.yml should not trigger on push"
 fi
 
+# 7. Self-hosted runners share a persistent GOMODCACHE on disk, so setup-go cache must stay off there.
+grep -q "cache: \${{ runner.environment != 'self-hosted' }}" "$ROOT/action.yml" \
+  || fail "7: action.yml should disable setup-go cache on self-hosted runners"
+
 echo "PASS: test-templates"
