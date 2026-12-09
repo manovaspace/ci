@@ -77,4 +77,42 @@ cp -R "$FIX/go-ok" "$tmp/cwd"
 (cd "$tmp/cwd" && bash "$LINT_SH") >"$tmp/cwd.log" 2>&1 \
   || { cat "$tmp/cwd.log" >&2; fail "no-argument run in a go module should pass"; }
 
+# 9. Missing sibling replace: gofmt still runs, go vet is skipped cleanly with exit 0.
+mkdir -p "$tmp/sib-missing/app"
+printf 'module example.com/app\n\ngo 1.21\n\nrequire example.com/sib v0.0.0\n\nreplace example.com/sib => ../sib\n' \
+  >"$tmp/sib-missing/app/go.mod"
+printf 'package main\n\nimport _ "example.com/sib"\n\nfunc main() {}\n' >"$tmp/sib-missing/app/main.go"
+bash "$LINT_SH" "$tmp/sib-missing/app" >"$tmp/sib-missing.log" 2>&1 \
+  || { cat "$tmp/sib-missing.log" >&2; fail "sib-missing should pass"; }
+grep -q "ci-lint: missing sibling replace \.\./sib (expected at $tmp/sib-missing/sib); skipping go vet" "$tmp/sib-missing.log" \
+  || fail "sib-missing should report missing sibling skip"
+if grep -q '==> go vet' "$tmp/sib-missing.log"; then
+  fail "sib-missing must skip go vet"
+fi
+
+# 9b. Unformatted code with missing sibling replace still fails gofmt.
+printf 'package main\nfunc main( ) {}\n' >"$tmp/sib-missing/app/main.go"
+expect_fail sib-missing-badfmt bash "$LINT_SH" "$tmp/sib-missing/app"
+grep -q 'ci-lint: gofmt' "$tmp/sib-missing-badfmt.log" \
+  || fail "sib-missing-badfmt should still enforce gofmt"
+
+# 10. Present sibling replace: go vet runs against the sibling on disk.
+mkdir -p "$tmp/sib-present/sib" "$tmp/sib-present/app"
+printf 'module example.com/sib\n\ngo 1.21\n' >"$tmp/sib-present/sib/go.mod"
+printf 'package sib\n\nconst Value = 1\n' >"$tmp/sib-present/sib/sib.go"
+printf 'module example.com/app\n\ngo 1.21\n\nrequire example.com/sib v0.0.0\n\nreplace example.com/sib => ../sib\n' \
+  >"$tmp/sib-present/app/go.mod"
+printf 'package main\n\nimport (\n\t"fmt"\n\n\t"example.com/sib"\n)\n\nfunc main() { fmt.Println(sib.Value) }\n' \
+  >"$tmp/sib-present/app/main.go"
+bash "$LINT_SH" "$tmp/sib-present/app" >"$tmp/sib-present.log" 2>&1 \
+  || { cat "$tmp/sib-present.log" >&2; fail "sib-present should pass"; }
+grep -q '==> go vet' "$tmp/sib-present.log" || fail "sib-present should run go vet"
+grep -q 'ci-lint: passed (go)' "$tmp/sib-present.log" || fail "sib-present should report passed (go)"
+
+# 10b. Present sibling replace catches go vet errors.
+printf 'package main\n\nimport (\n\t"fmt"\n\n\t"example.com/sib"\n)\n\nfunc main() { fmt.Printf("%%d", sib.Value); fmt.Printf("%%d", "bad") }\n' \
+  >"$tmp/sib-present/app/main.go"
+expect_fail sib-present-vetfail bash "$LINT_SH" "$tmp/sib-present/app"
+grep -q '==> go vet' "$tmp/sib-present-vetfail.log" || fail "sib-present-vetfail should run go vet"
+
 echo "PASS: test-lint"
