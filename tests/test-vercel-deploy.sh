@@ -97,4 +97,8 @@ if grep -q 'pull_request_target' "$WF"; then
   fail "8: vercel-deploy.yml should not use pull_request_target"
 fi
 
+# 9. A push to main creates a preview without a pull request.
+grep -A1 -F 'name: comment preview' "$WF" | grep -Fq "if: github.event_name == 'pull_request' && github.event.pull_request.number > 0 && steps.mode.outcome == 'success' && steps.mode.outputs.mode == 'preview'" \
+  || fail "9: preview comments require a pull request number and a successful preview mode"
+
 echo "PASS: test-vercel-deploy"
