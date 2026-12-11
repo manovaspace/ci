@@ -146,7 +146,7 @@ jobs:
         run: vercel alias set "$URL" "$STAGING_ALIAS" --token "$VERCEL_TOKEN"
 
       - name: comment preview
-        if: steps.mode.outcome == 'success' && steps.mode.outputs.mode == 'preview'
+        if: github.event_name == 'pull_request' && github.event.pull_request.number > 0 && steps.mode.outcome == 'success' && steps.mode.outputs.mode == 'preview'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
